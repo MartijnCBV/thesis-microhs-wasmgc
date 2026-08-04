@@ -1,0 +1,33 @@
+\chapter{Introduction}\label{ch:introduction}
+
+Running Haskell on the web can be complicated today. Approaches such as transpiling Haskell to JavaScript~\cite{ghcjs} suffer from performance issues due to a lack of semantic similarity (i.e., Haskell is a statically types lazy functional programming language while JavaScript is a dynamically typed eager imperative language). Other common approaches for portability such as containerization cannot be used in browser environments.
+
+A promising alternative is compiling Haskell to WebAssembly (Wasm)~\cite{wasm,ghcwasm}. Wasm is a low-level byte code format designed for running in portable environments such as web browsers. But Wasm can also be used for server-side applications through standalone Wasm engines such as Wasmtime~\cite{wasmtime}, Wasmer~\cite{wasmer}, and Chicory~\cite{chicory}.
+
+However, Wasm comes with its own disadvantages. The original version of Wasm (WasmMVP) --- which is targeted by multiple compilers --- does not natively support garbage collection. This causes compilers for garbage collected languages to include a garbage collector (GC) in each program binary, increasing its size. Since Wasm is most commonly run on the web this is a major problem, as an increased bundle size increases loading times and bandwidth.
+
+This changed with the recent release of Wasm 3.0~\cite{wasm3}. One of the flagship features of Wasm 3.0 is the inclusion of the WasmGC proposal in the official Wasm specification. WasmGC extends Wasm with data types that are automatically garbage collected by the Wasm engine. As a result, compilers no longer have to include their own garbage collector in the program binaries.
+
+Despite the potential benefits of using WasmGC, current Wasm backends of compilers such as GHC's Wasm backend do not make use of it. This can be explained by GHC's runtime system being tightly integrated with its garbage collector, meaning it would require major changes to how the runtime functions to be able to use it with WasmGC.
+
+\paragraph{Contributions.} This thesis extends MicroHS~\cite{microhs} with a novel WasmGC backend and evaluates its performance against the existing Wasm backend. Concretely, we do the following:
+\begin{enumerate}
+  \item Design and implement a domain specific language (DSL) embedded in Haskell for generating WasmGC code.
+  \item Design and implement a WasmGC backend for the MicroHs compiler using the DSL.
+  \item Design and implement a runtime system written in the DSL that can be used in conjunction with the WasmGC backend.
+  \item Evaluate WasmGC binaries produced by the new backend in terms of size and runtime performance and compare it to Wasm binaries produced by the existing MicroHs Wasm backend. 
+\end{enumerate}
+
+\paragraph{Previous Work.} Previously, Anand~\cite{anandthesis} made a prototype extension to MicroHs to target WasmGC implemented a proof-of-concept runtime system consisting of a combination of handwritten WasmGC and a DSL. Experiments showed promising results in terms of binary size, however runtime performance was not measured. Our work extends this with a new DSL capable of generating the full runtime system instead of just parts of it, building a more complete runtime system that supports more Haskell features, and evaluating the runtime performance of the generated WasmGC binaries.
+
+\paragraph{Artifacts.} All artifacts (compiler, runtime system, benchmarks, etc.) are freely accessible online at the following repositories: \textit{TODO: insert repository links.}
+
+\paragraph{} The rest of this thesis is structured as follows:
+\begin{itemize}
+  \item[] Chapter~\ref{ch:background} gives a primer on Wasm and specifically WasmGC.
+  \item[] Chapter~\ref{ch:design} describes the design and implementation of the WasmGC backend and runtime system.
+  \item[] Chapter~\ref{ch:evaluation} presents the results of our benchmarks and discusses them.
+  \item[] Chapter~\ref{ch:limitations} discusses the limitations of our current artifacts, and future work.
+  \item[] Chapter~\ref{ch:related} discusses related work to this thesis.
+  \item[] Chapter~\ref{ch:conclusion} concludes this thesis.
+\end{itemize}

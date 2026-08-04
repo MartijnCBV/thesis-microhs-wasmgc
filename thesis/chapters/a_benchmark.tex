@@ -1,0 +1,129 @@
+\chapter{Full Benchmark Programs}\label{app:benchmark}
+
+\section{Recursive Fibonacci (Fib)}
+\begin{minted}{haskell}
+module Fib where
+
+fib :: Int -> Int
+fib 0 = 0
+fib 1 = 1
+fib n = fib (n-1) + fib (n-2)
+
+main :: Int
+main = fib 25
+\end{minted}
+
+\section{Peano Number Computations (Graph)}
+\begin{minted}{haskell}
+module Graph where
+
+data Peano = Zero | Succ Peano
+    deriving ()
+
+one :: Peano
+one = Succ Zero
+two :: Peano
+two = Succ one
+three :: Peano
+three = Succ two
+add :: Peano -> Peano -> Peano
+add Zero     y = y
+add (Succ x) y = Succ (add x y)
+mul :: Peano -> Peano -> Peano
+mul Zero     _ = Zero
+mul (Succ x) y = add y (mul x y)
+fac :: Peano -> Peano
+fac Zero     = Succ Zero
+fac (Succ x) = mul (Succ x) (fac x)
+eqnat :: Peano -> Peano -> Bool
+eqnat Zero     Zero     = True
+eqnat Zero     (Succ _) = False
+eqnat (Succ _) Zero     = False
+eqnat (Succ x) (Succ y) = eqnat x y
+sumto :: Peano -> Peano
+sumto Zero     = Zero
+sumto (Succ x) = add (Succ x) (sumto x)
+n5 :: Peano
+n5 = add two three
+n6 :: Peano
+n6 = add three three
+n8 = add n5 three
+n17 :: Peano
+n17 = add n6 (add n6 n5)
+n37 :: Peano
+n37 = Succ (mul n6 n6)
+n54 :: Peano
+n54 = add n17 n37
+n56 :: Peano
+n56 = add n54 two
+n703 :: Peano
+n703 = sumto n37
+n720 :: Peano
+n720 = fac n6
+n40320 :: Peano
+n40320 = fac n8
+
+boolToInt :: Bool -> Int
+boolToInt False = 0
+boolToInt True  = 1
+
+main = boolToInt (eqnat (mul n8 n40320) (mul n8 (mul n720 n56)))
+\end{minted}
+
+\section{Short-lived Objects (GC)}
+\begin{minted}{haskell}
+module GC where
+
+data Box = Box Int | End
+
+dump :: Box -> Box
+dump _ = End
+
+loop :: Int -> Int
+loop 0 = 0
+loop n = case dump (Box 42) of
+  End -> loop (n-1)
+
+main :: Int
+main = loop 400000
+\end{minted}
+
+\section{Ackermann Function (Ack)}
+\begin{minted}{haskell}
+module Ack where
+
+ack :: Int -> Int -> Int
+ack 0 n = n + 1
+ack m 0 = ack (m - 1) 1
+ack m n = ack (m - 1) (ack m (n - 1))
+
+main = ack 3 7
+\end{minted}
+
+\section{Recursive Binomial Coefficient (BinCoef)}
+\begin{minted}{haskell}
+module BinCoef where
+
+choose :: Int -> Int -> Int
+choose n 0 = 1
+choose n k
+    | k == n    = 1
+    | otherwise = choose (n - 1) (k - 1) + choose (n - 1) k
+
+main = choose 20 10
+\end{minted}
+
+\section{Takeuchi Function (Tak)}
+\begin{minted}{haskell}
+module Tak where
+
+tak :: Int -> Int -> Int -> Int
+tak x y z
+    | x <= y    = z
+    | otherwise =
+        tak (tak (x - 1) y z)
+            (tak (y - 1) z x)
+            (tak (z - 1) x y)
+
+main = tak 21 14 7
+\end{minted}

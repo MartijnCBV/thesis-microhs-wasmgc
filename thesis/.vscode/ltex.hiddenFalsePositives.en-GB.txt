@@ -1,0 +1,21 @@
+{"rule":"ENGLISH_WORD_REPEAT_RULE","sentence":"^\\QFor example, we can define a binary tree of the form data Tree = Node Tree Tree | Leaf Int as follows: Since our Tree data type is recursive we start by defining a recursive group using rec.\\E$"}
+{"rule":"UPPERCASE_SENTENCE_START","sentence":"^\\Qnode is a subtype (defined using the sub keyword) of tree and has fields for holding references to its children.\\E$"}
+{"rule":"UPPERCASE_SENTENCE_START","sentence":"^\\Qleaf is once again a subtype of tree and has a single integer field for holding a value.\\E$"}
+{"rule":"LC_AFTER_PERIOD","sentence":"^\\QIt starts by putting the two arguments on the stack using the instruction local.get, after which it adds them together.\\E$"}
+{"rule":"UPPERCASE_SENTENCE_START","sentence":"^\\Qref.null puts a null-pointer on the stack, while ref.isnull checks if a given reference is a null-pointer.\\E$"}
+{"rule":"UPPERCASE_SENTENCE_START","sentence":"^\\Qref.eq checks if two references point to the same object.\\E$"}
+{"rule":"UPPERCASE_SENTENCE_START","sentence":"^\\Qref.test checks if a reference is of a given type and ref.cast casts a reference to a given type.\\E$"}
+{"rule":"LC_AFTER_PERIOD","sentence":"^\\Qref.test checks if a reference is of a given type and ref.cast casts a reference to a given type.\\E$"}
+{"rule":"LARGE_NUMBER_OF","sentence":"^\\QFunctional programming languages such as Haskell often generate a large number of short-lived objects on the heap.\\E$"}
+{"rule":"LC_AFTER_PERIOD","sentence":"^\\QEnvironment Function Resolution Node performance.now Microsecond Spidermonkey performance.now Microsecond Wasmtime std::time::Instant::now Nanosecond Chicory System.nanoTime Nanosecond Used timing functions for benchmarking.\\E$"}
+{"rule":"NUMBERS_IN_WORDS","sentence":"^\\QWe only support outputting WAT, as there exist multiple tools for converting WAT to the binary format, such as wat2wasm.\\E$"}
+{"rule":"THE_CC","sentence":"^\\QFor example the condition for the if statement has to be defined about the if in the Wasm code, while it is inlined in the DSL code.\\E$"}
+{"rule":"THE_CC","sentence":"^\\QFor example the condition for the if statement has to be defined before the if in the Wasm code, while it is inlined in the DSL code.\\E$"}
+{"rule":"ENGLISH_WORD_REPEAT_RULE","sentence":"^\\QThe graph consists of either a Node Child Child where Child can be one of three things: another Node, a Value, or a combinator/primitive.\\E$"}
+{"rule":"UPPERCASE_SENTENCE_START","sentence":"^\\Qstep will apply the primitive and update the graph.\\E$"}
+{"rule":"DT_PRP","sentence":"^\\QThis results in the state shown in D. We once again walk down the left-spine, encountering the I combinator this time — E. We apply the reduction rule for I and we end up with our final state F.\\E$"}
+{"rule":"COMMA_COMPOUND_SENTENCE","sentence":"^\\QThis results in the state shown in D. We once again walk down the left-spine, encountering the I combinator this time — E. We apply the reduction rule for I and we end up with our final state F.\\E$"}
+{"rule":"UPPERCASE_SENTENCE_START","sentence":"^\\Qstep will return a new current node and top of the stack which we use to continue reduction in the next iteration of the loop.\\E$"}
+{"rule":"ENGLISH_WORD_REPEAT_BEGINNING_RULE","sentence":"^\\QIf it is a combinator/primitive we call step which we defined earlier.\\E$"}
+{"rule":"EN_UNPAIRED_QUOTES","sentence":"^\\QSince we use i32' instead of i32 the id gets stored as a reference to an integer.\\E$"}
+{"rule":"EN_UNPAIRED_QUOTES","sentence":"^\\QSince we use i32' instead of i32 the ID gets stored as a reference to an integer.\\E$"}

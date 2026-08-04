@@ -1,5 +1,10 @@
 ref-int
 v8
+nofib-feas
+**/firefox
+**/.mvn
+**/target
+**/node_modules
 
 # Latex generated files
 *.acn

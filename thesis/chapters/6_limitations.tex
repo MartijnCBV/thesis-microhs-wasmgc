@@ -1,0 +1,41 @@
+\chapter{Limitations and Future Work}\label{ch:limitations}
+\section{IO}\label{sec:io}
+Wasm does not have a notion of IO other than passing primitive data to and from the host environment. 
+
+One way to provide access is to IO via the WebAssembly System Interface (WASI). WASI is a standard that is implemented by most big Wasm engines. WASI defines a language to define interfaces of how a Wasm module and host environment can interact with each other. By default, it provides functions for performing IO.
+
+The implementation of IO introduces a sizeable overhead. For example, take writing to STDOUT. It starts by serializing the data in the Wasm module to linear memory (a byte array), after which the host environment reads the linear memory and copies it. Depending on the host environment, it has to then deserialize the byte array, or it can directly write it to STDOUT.
+
+Alternatively, we could make our own implementation of IO, but this comes with the exact same problems.
+
+Due to IO requiring a sizeable amount of development time and IO mostly taking place through the host environment instead of the Wasm module --- meaning there are no major differences between using WasmGC and non garbage collected Wasm ---, we have not implemented it and left it up to future work.
+
+For validating output we have implemented one custom IO primitive called \texttt{pint32} which simply prints out a single 32-bit integer number.
+
+\section{String Constants}\label{sec:string}
+In Haskell a \texttt{String} is simply a list of \texttt{Char}, this can easily be translated into combinators and handled like any other list. However, MicroHs treats \texttt{String} and \texttt{ByteString} constants as something special. Instead of representing them as a series of combinators they are represented as a \texttt{String} (\texttt{char array}) in the C runtime and parsed to a graph by a primitive \texttt{fromUTF8} when needed. Since C natively supports easy initialization of such arrays this can be cleanly and efficiently implemented.
+
+The equivalent WasmGC code for building up such arrays would require one by one insertion of specific characters into the array. This process would be almost the same as building up the graph representation of the \texttt{String}.
+
+So instead of representing \texttt{String} constants we should replace them on compile-time with the construction code for their graph representation and not make use of the \texttt{fromUTF8} primitive.
+
+For now we have left \texttt{String} constants unimplemented and up to future work.
+
+\section{Non-primitive Return Types}\label{sec:nonprim}
+Our current runtime does not support returning non-primitive types from a main function. This is a consequence of non-primitive types being represented as a subgraph of the program graph, which in turn means they have the type \texttt{Node} in the runtime. Wasm does not allow the direct transfer of structs between the host and Wasm module. This means that we have to transfer the struct via an intermediate. For this we have two main choices:
+\begin{enumerate}
+  \item Encode the struct as bytes in linear memory, after which the host can read the linear memory and decode it.
+  \item Encode the struct as a series of primitive values which we can then pass to the host by repeatedly calling a host provide function that takes the primitive values as arguments. The host can build up a list of received primitive values after which it can decode those to obtain the struct.
+\end{enumerate}
+For the purposes of our benchmark programs, these were not necessary, thus we have left them unimplemented and up to future work.
+
+\section{Concurrency}
+Currently, we do not support any form of concurrency, we wish to support this in the future. As shown by Phipps-Costin et al.~\cite{stackswitching} we can implement lightweight threads using the Wasm stack switch proposal. Every thread would be represented by its own stack and a scheduler could switch between these stacks to achieve concurrency.
+
+\section{Foreign Function Interfaces}
+By its very nature Wasm is intended to run in a host environment written in another language. In our runtime there are only two ways the host environment and the Wasm program interact with each other:
+\begin{enumerate}
+  \item At the start of the program the host environment has to call the \texttt{main} function of the Wasm program.
+  \item Certain primitives in the runtime can be implemented as calls to host provided functions. For example, as described in Section~\ref{sec:io} IO will require interaction with the host environment.
+\end{enumerate}
+This does not allow for user-defined calls between the two, which limits the amount of programs that can run on our runtime. For example, to develop a real-world web application we would need to be able to manipulate the DOM, deal with event handling, and have access to the various browser APIs. Currently this is impossible, for that reason in the future it should be possible to define foreign function interfaces (FFIs). Calls to the FFIs should be translated to calls into the host environment.

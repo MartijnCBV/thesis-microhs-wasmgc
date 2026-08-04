@@ -1,0 +1,100 @@
+\chapter{Background}\label{ch:background}
+Wasm is a binary stack-based byte code format that runs in a sandboxed environment. Wasm programs consist of modules, where each module can contain functions, memories, imports/exports, types, etc. All interaction with the outside world happens via the imports and exports. For example, a Wasm module can call a function it imports from the host environment to perform IO such as printing to the console --- Wasm does not support IO other than calling into the host environment --- and a host environment can initiate execution of a Wasm program by calling a function that is exported by the Wasm module.
+
+In the following, we will make use of WebAssembly Text format (WAT), which represents Wasm as S-expressions. For example:
+\begin{minted}{wat}
+(i32.const 1)
+(i32.const 2)
+(i32.add)
+\end{minted}
+The above code pushes the integer constants \texttt{1} and \texttt{2} onto the stack. The \texttt{i32.add} instruction pops two values from the stack (\texttt{1} and \texttt{2}), adds them together and pushes the result (\texttt{3}) back onto the stack.
+
+\paragraph{Types.} Types in Wasm can be divided into two categories: value types and heap types. Value types are either primitive numeric types --- such as integers \texttt{i32} (32-bit), \texttt{i64} (64-bit), and floats \texttt{f32}, \texttt{f64} --- or reference types. Reference types are optionally nullable references to heap types.
+
+Heap types can be further divided into three sets of types, but we will only cover aggregate types, as we only use those. Aggregate types describe dynamically allocated managed data, such as structs and arrays. These support features such as recursive types and subtyping. For example, we can define a binary tree of the form \texttt{data Tree = Node Tree Tree | Leaf Int} as follows:
+\begin{minted}[escapeinside=||]{wat}
+(|rec|
+    (type $tree
+        (|sub| (|struct|))
+    )
+    (type $node
+        (|sub| $tree
+            (|struct|
+                (|field| $left  (|ref| $tree))
+                (|field| $right (|ref| $tree))
+            )
+        )
+    )
+    (type $leaf
+        (|sub| $tree
+            (|struct|
+                (|field| $value i32)
+            )
+        )
+    )
+)
+\end{minted}
+Since our \texttt{Tree} data type is recursive we start by defining a recursive group using \texttt{rec}. We then define three types: \texttt{tree} is an abstract super type containing no fields. \texttt{node} is a subtype (defined using the \texttt{sub} keyword) of \texttt{tree} and has fields for holding references to its children. \texttt{leaf} is once again a subtype of \texttt{tree} and has a single integer field for holding a value.
+
+\paragraph{Imports and Exports.} To perform an import we need to specify how it can be identified and what its type is in Wasm. For example, we can import a function \texttt{print} from the environment \texttt{env} that takes a single integer as a parameter and returns nothing:
+\begin{minted}{wat}
+(import "env" "print" (func $print (param i32)))
+\end{minted}
+For exporting we have to define an external identifier for what we are trying to export and a reference to what we are exporting:
+\begin{minted}{wat}
+(export "add" (func $add))
+\end{minted}
+
+\paragraph{Functions.} A function is a list of instructions combined with local variables, arguments, and a result type. Local variables --- including arguments --- are mutable and statically typed. An example function for adding together two integers is as follows:
+\begin{minted}{wat}
+(func $add (param $x i32) (param $y i32) (result i32)
+    (local.get $x)
+    (local.get $y)
+    (i32.add)
+)
+\end{minted}
+The function takes two parameters of the type \texttt{i32} and will return a value of the same type. It starts by putting the two arguments on the stack using the instruction \texttt{local.get}, after which it adds them together. The function returns what is left on the stack. A function can be called by placing its arguments on the stack and using the \texttt{call} instruction:
+\begin{minted}{wat}
+(i32.const 1)
+(i32.const 2)
+(call $add)
+\end{minted}
+
+\paragraph{Numeric Instructions.} Numeric instructions are instructions that function on numeric types such as integers. As seen before \texttt{$\tau$.const} can be used to load a constant value onto the stack and \texttt{$\tau$.add} can be used to add two values together. Other instructions include more maths operations (e.g., \texttt{$\tau$.mul}, \texttt{$\tau$.and}, etc.), relational operations that can compare value (e.g., \texttt{$\tau$.eq}, \texttt{$\tau$.gt}, etc.), and conversion instructions that can convert values to other types.
+
+Booleans are represented using integers where \texttt{0} means false, and any other value stands for \texttt{true}. Hence, all relational instructions return an integer.
+
+\paragraph{Control Instructions.} Wasm has structured control flow which work with --- among others --- the \texttt{block}, \texttt{loop}, \texttt{if}, and \texttt{br} instructions. For example, we can define a simple while loop that runs for ten iterations as follows:
+\begin{minted}[escapeinside=||]{wat}
+(local $counter i32)
+(block $exit
+    (loop $loop
+        (local.get $counter)
+        (i32.const 9)
+        (i32.ge_s)
+        (if
+            (then (br $exit))
+        )
+        |...|
+        (local.get $counter)
+        (i32.const 1)
+        (local.set $counter)
+        (br $exit)
+    )
+)
+\end{minted}
+We define a local \texttt{counter} after which we set two labels: \texttt{exit} and \texttt{loop}. The important thing to note here is that when you branch to a block, execution will continue at the bottom of the block, while when you branch to a loop, execution will continue at the top of the loop.
+
+\paragraph{Reference Instructions.} Reference instructions work on references. \texttt{ref.null} puts a null-pointer on the stack, while \texttt{ref.is\_null} checks if a given reference is a null-pointer. \texttt{ref.eq} checks if two references point to the same object. \texttt{ref.test} checks if a reference is of a given type and \texttt{ref.cast} casts a reference to a given type. If the cast is impossible the program traps.
+
+\paragraph{Aggregate Instructions.} Aggregate instructions can be used for manipulating and reading aggregate types. Recall our \texttt{tree} type from earlier, if we have a \texttt{leaf} node and want to change its value we can do it as using \texttt{(struct.set \$leaf \$value)}. Or if we want to initialize a \texttt{node} we can do it as follows:
+\begin{minted}[escapeinside=||]{wat}
+;; left child
+(i32.const 1)
+(|struct.new| $leaf)
+;; right child
+(i32.const 42)
+(|struct.new| $leaf)
+;; node
+(|struct.new| $node)
+\end{minted}

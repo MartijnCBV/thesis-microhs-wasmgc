@@ -1,0 +1,501 @@
+\chapter{Design and Implementation}\label{ch:design}
+
+The general compilation pipeline of standard MicroHs is shown in Figure~\ref{fig:microhs-pipeline}. As can be seen MicroHs starts generating \texttt{C} code at the code Generation step, so we will have to replace the pipeline from that step onwards if we wish to directly generate Wasm code.
+
+\begin{figure}[tb]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[node distance=2cm]
+\node (source) [textblock] {Haskell Source Code};
+\node (lex) [process, right of=source, xshift=4cm] {Lexing and Parsing};
+\node (typecheck) [process, right of=lex, xshift=4cm] {Type Checking};
+\node (desugar) [process, below of=typecheck] {Desugaring};
+\node (optimize) [process, below of=lex] {Optimization};
+\node (bracket) [process, below of=source] {Bracket Abstraction};
+\node (codegen) [process, below of=bracket] {Code Generation};
+\node (runtime) [process, below of=optimize] {Runtime System Inclusion};
+\node (target) [process, below of=runtime] {Target?};
+\node (emscripten) [process, right of=target, xshift=4cm] {Call Emscripten};
+\node (ccompiler) [process, left of=target, xshift=-4cm] {Call C Compiler};
+\node (output1) [textblock, below of=ccompiler] {Native Executable};
+\node (output2) [textblock, below of=emscripten] {WebAssembly Module};
+\draw [arrow] (source) -- (lex);
+\draw [arrow] (lex) -- node[anchor=south] {AST} (typecheck);
+\draw [arrow] (typecheck) -- node[anchor=east] {AST} (desugar);
+\draw [arrow] (desugar) -- node[anchor=south] {Lambda Terms} (optimize);
+\draw [arrow] (optimize) -- node[anchor=south] {Lambda Terms} (bracket);
+\draw [arrow] (bracket) -- node[anchor=east] {Combinators} (codegen);
+\draw [arrow] (codegen) -- node[anchor=south] {C Code} (runtime);
+\draw [arrow] (runtime) -- node[anchor=east] {C Code} (target);
+\draw [arrow] (target) -- node[anchor=south] {Native} (ccompiler);
+\draw [arrow] (target) -- node[anchor=south] {Wasm} (emscripten);
+\draw [arrow] (ccompiler) -- (output1);
+\draw [arrow] (emscripten) -- (output2);
+\end{tikzpicture}
+}
+\caption{MicroHs Compilation Pipeline}
+\label{fig:microhs-pipeline}
+\end{figure}
+
+This means we have to replace two main components: the Code Generation and the runtime. A third component we have to replace is the implementation of the \texttt{base} package, as the version provided by MicroHs makes extensive use of \texttt{C} FFI calls and direct pointer manipulation, which is not possible with Wasm safe references.
+
+Since Wasm code is low-level we have designed a DSL deeply embedded in Haskell to implement the backend and runtime system.
+
+\section{Domain Specific Language}
+The DSL is an imperative language and consists of three main components: an internal representation of programs, a code generation function that takes a program in the internal representation and generates Wasm code, and a monadic interface for writing programs in the internal representation.
+
+\subsection{Internal Representation}
+The internal representation consists of a set of data types that represent different constructs in the language. 
+
+The main data type is \texttt{RtMod}, which represents a module in Wasm and contains the type definitions, imports, functions, and globals of the module. 
+
+Type definitions \texttt{RtTypDef} consist of a name, a type, and optionally an annotation to make it a subtype of another type.
+
+Functions \texttt{RtFunc} have a list of local variables, argument types, return types, and a body containing a list of expressions.
+
+Expressions \texttt{RtExpr} can be variable assignments, function calls, control flow constructs such as if statements and while loops, and other instructions such as literals.
+
+The internal representation allows us to write programs in a more high-level and structured way when compared to writing Wasm code directly, while still being close enough to Wasm to allow for simple code generation.
+
+\subsection{Code Generation}
+To generate Wasm code from the abstract representation we make use of a monad called \texttt{DSL}. This monad houses a generator for fresh variable names, and a list of types we can use for simple type checking --- by keeping track of simple type information we can reject trivially invalid programs written in the DSL.
+
+We generate the runtime through the function \texttt{toWat :: RtMod -> DSL String}, which emits a WAT file which can then be converted into binary format using \texttt{wat2wasm}~\cite{wat2wasm}.
+
+\subsection{Monadic Interface}
+The monadic interface allows us to write programs in an imperative style by using do notation in Haskell. For this we define two monads, \texttt{WasmModM} for defining modules and \texttt{WasmM} for defining functions.
+
+The \texttt{WasmModM} monad provides helper functions to construct Wasm modules. For instance: \texttt{$\text{type\_} :: \text{String} \rightarrow \text{RtTyp} \rightarrow \text{WasmModM ()}$} defines a heap type with a given name, \texttt{$\text{import\_} :: \text{String} \rightarrow \text{[RtTyp]} \rightarrow \text{[RtTyp]} \rightarrow \text{WasmModM ()}$} imports a function with a given name and type, and \texttt{$\text{register} \rightarrow \text{RtFunc} \rightarrow \text{WasmModM ()}$} adds a function to the module.
+\begin{minted}{haskell}
+someFunc :: RtFunc
+someFunc = ...
+
+myModule :: RtMod
+myModule = module_ $ do
+    type_ "Node" $
+        record [ ("left" , anyref) 
+               , ("right", anyref) ]
+    import_ "add" [i32t, i32t] [i32t] -- add :: (i32, i32) -> i32
+    register someFunc
+\end{minted}
+When comparing the above DSL code to the output Wasm code there are only slight differences. For \texttt{Node} the only difference is that in the DSL we do not define fields as mutable, instead we presume all fields are mutable. For simplicity, we assume that imports are from the environment \texttt{env} and that the name of the function in both the host environment and the Wasm module is the same (e.g., \texttt{add} in the code above). In a module definition in the DSL we can register a function that is defined elsewhere, in the Wasm definition the full function definition is inserted. The function \texttt{toWat} will then generate the following Wasm code from \texttt{myModule}:
+\begin{minted}[escapeinside=||]{wat}
+(module
+    (type $Node
+        (|struct|
+            (|field| $left  (mut |anyref|))
+            (|field| $right (mut |anyref|))
+        )
+    )
+    (import "env" "add" (func $add (param i32) (param i32) (result i32)))
+
+    (func $someFunc |...|)
+)
+\end{minted}
+
+Similarly, the \texttt{WasmM} monad has helper functions for defining functions such as, \texttt{input}, \texttt{output}, \texttt{var}, for defining input parameters, output parameters and local variables of a function. The \texttt{uses} function constructs a partially applied function call constructor from a \texttt{String} identifier, this makes it easier to call this function later. Furthermore, the DSL provides functions such as \texttt{if\_}, \texttt{else\_}, and \texttt{while} for control flow, and \texttt{gets} for retrieving the value of a local variable. Using these we can define a function as follows:
+\begin{minted}{haskell}
+someFunc :: RtFunc
+someFunc = function "someFunc" $ do
+    x   <- input "x"   i32
+    output i32
+    y   <- var   "y"   i32
+    add <- uses  "add"
+
+    -- `i32` is a helper function for creating integer literals
+    if_ (gets x .== i32 0) $ do
+        (then_ $ do
+            y =: i32 1)
+        (else_ $ do
+            y =: add [gets x, gets x])
+    return_ (gets y)
+\end{minted}
+
+There are not many differences between the DSL definition of \texttt{someFunc} and the equivalent Wasm code, other than the keywords being different. Notable differences are that Wasm is stack-based, so we have to move some inlined code outwards and explicitly put them on the stack. For example the condition for the \texttt{if} statement has to be defined before the \texttt{if} in the Wasm code, while it is inlined in the DSL code. Other differences are that in Wasm we do not require an explicit return, while we do in the DSL, and in the DSL we have to explicitly say that we will call the function \texttt{add} in the body of \texttt{someFunc}.
+\begin{minted}{wat}
+(func $someFunc 
+    (param $x i32) 
+    (result i32) 
+    (local $y i32)
+
+    (local.get $x)
+    (i32.const 0)
+    (i32.eq)
+    (if
+        (then
+            (i32.const 1)
+            (local.set $y)
+        )
+        (else
+            (local.get $x)
+            (local.get $x)
+            (call $add)
+            (local.set $y)
+        )
+    )
+    (local.get $y)
+)
+\end{minted}
+
+\section{Runtime System}
+As shown in Figure~\ref{fig:microhs-pipeline} MicroHs compiles Haskell down to combinators. These combinators consists of the SKI combinators, Turner's combinators~\cite{turner}, and some MicroHs specific combinators that are used for efficiency. Besides these combinators there are also primitive operations such as integer addition, and values such as integers.
+
+Since MicroHs produces a set of combinators, primitives, and values, we need a way to represent them in our runtime. We can easily encode them as a graph. The graph consists of either a \texttt{Node Child Child} where \texttt{Child} can be one of three things: another \texttt{Node}, a \texttt{Value}, or a combinator/primitive. 
+
+A \texttt{Value} is a super type of which the subtypes are boxed primitive values, such as, integers, floats, arrays, etc.
+
+In our implementation we add a table that maps the name of a combinator/primitive to its implementation (see next section for how the combinators are implemented). Since Wasm does not support strings we use the index of a combinator in this table to represent the combinator in our runtime.
+
+An example of a combinator graph is shown in Figure~\ref{fig:combinator-graph}.
+
+\begin{figure}[tb]
+\centering
+\begin{tikzpicture}[node distance=1.5cm]
+\node (internal1) [circle, draw] {};
+\node (internal2) [circle, draw, below left of=internal1] {};
+\node (internal3) [circle, draw, below right of=internal2] {};
+\node (k) [circle, draw, below left of=internal2] {K};
+\node (i) [circle, draw, below left of=internal3] {I};
+\node (x) [circle, draw, below right of=internal3] {x};
+\node (y) [circle, draw, below right of=internal1] {y};
+\draw (internal1) -- (internal2);
+\draw (internal2) -- (internal3);
+\draw (internal2) -- (k);
+\draw (internal3) -- (i);
+\draw (internal3) -- (x);
+\draw (internal1) -- (y);
+\end{tikzpicture}
+\caption{Graph representation of the combinator application \texttt{K (I x) y}}
+\label{fig:combinator-graph}
+\end{figure}
+
+To evaluate these graphs we re-implement Turner's SK-reduction machine~\cite{turner} using two functions \texttt{reduce} and \texttt{step}. It walks down the left-spine of the graph and when it reaches the bottom it should encounter a combinator or primitive on the left leaf --- if the program is well-formed. Every combinator requires a certain amount of arguments, these arguments are situated on the right child of ancestor nodes of the encountered primitive. For example, the combinator \texttt{K} takes two arguments the right child of its parent and the right child of its grandparent, i.e., \texttt{(I x)} and \texttt{y} respectively in Figure~\ref{fig:combinator-reduction}. Now that we know the primitive we want to process, we pass it to the function \texttt{step}. \texttt{step} will apply the primitive and update the graph. We keep repeating this process until we end up with a graph that is in one of the following states:
+\begin{enumerate}
+  \item The graph is a single \texttt{Node} where the left child is the combinator \texttt{I} (identity) and the right child is a \texttt{Value}.
+  \item There is a combinator at the bottom of the left-spine, but we do not have enough arguments to process it --- we will refer to this as a partially applied graph.
+\end{enumerate}
+Our runtime only supports returning the first values --- not partially applied graphs --- due to restrictions on what values Wasm can return to the host environment, more on that can be found in Section~\ref{sec:nonprim}.
+
+\subsection{Reduction Rules}
+We now have the general approach of how the runtime is structured, but we haven't discussed yet what it means to process a primitive. All combinators and primitives have a corresponding reduction rule. The reduction rules state what inputs the primitive takes and what the result will be. For example the reduction rules for the basic SKI combinators are:
+\begin{align*}
+  S \; x \; y \; z & = x \; z \; (y \; z) \\
+  K \; x \; y      & = x \\
+  I \; x           & = x
+\end{align*}
+So for the graph shown in Figure~\ref{fig:combinator-graph} we can apply the reduction rule for \texttt{K} which will result in the graph shown in Figure~\ref{fig:ix}
+
+\begin{figure}[tb]
+\centering
+\begin{tikzpicture}[node distance=1.5cm]
+\node (internal1) [circle, draw] {};
+\node (i) [circle, draw, below left of=internal1] {I};
+\node (x) [circle, draw, below right of=internal1] {x};
+\draw (internal1) -- (i);
+\draw (internal1) -- (x);
+\end{tikzpicture}
+\caption{Graph representation of the combinator application \texttt{I x}}
+\label{fig:ix}
+\end{figure}
+
+The DSL has some special helper functions for defining these reduction rules. For example the reduction rule \texttt{S x y z = x z (y z)} can be defined as follows:
+\begin{minted}{haskell}
+redRuleS = redRule left right args
+    where args  = 3
+          left  = mkNode x z
+          right = mkNode y z
+\end{minted}
+The \texttt{S} combinator takes three arguments \texttt{x}, \texttt{y}, and \texttt{z}. The output of a reduction rule is always a node --- which is an application in the formula. The output of the \texttt{S} combinator has two sub-applications, \texttt{x y} and \texttt{y z}, which we can trivially convert to nodes in the DSL. After we feed these to the helper function \texttt{redRule} we obtain the following Wasm output:
+\begin{minted}[escapeinside=||]{wat}
+(local.get $stack)
+(local.get $sptr)
+(|array.get| $Stack)
+(|struct.get| $Node $right)
+(local.set $x)
+|...|
+(local.set $y)
+|...|
+(local.set $z)
+(local.get $current)
+(local.get $x)
+(local.get $z)
+(|struct.new| $Node)
+(|struct.set| $Node $left)
+(local.get $current)
+(local.get $y)
+(local.get $z)
+(|struct.new| $Node)
+(|struct.set| $Node $right)
+\end{minted}
+We obtain the arguments from the left ancestor stack (see next Section) and store them in locals. Instead of constructing a completely new \texttt{Node} we overwrite the children of an existing \texttt{Node} that would go out of scope after the reduction. For the left child, we construct a \texttt{Node} with \texttt{x} and \texttt{z} as children, and for the right child, we construct a \texttt{Node} with \texttt{y} and \texttt{z} as children.
+
+One special case we have not covered yet is what to do when encountering primitives that require a computation. The reduction rules we have seen up to now simply move around, duplicate, or discard their arguments. But what if we for example want to do $x + y$? In order to apply $+$ we need to know what the values of $x$ and $y$ are. These primitives are called strict primitives (e.g., \texttt{add x y = strict(x) + strict(y)}). What we can do is recursively call \texttt{reduce} on both \texttt{x} and \texttt{y} which should return integers, after which we can apply the \texttt{+}.
+
+The \texttt{step} function can now be implemented as follows:
+\begin{minted}{haskell}
+stepFunc :: [PrimInfo] -> RtFunc
+stepFunc ps = function "step" $ do
+    node <- input "node" noderef
+    output noderef
+    comb    <- var "comb"    i32t
+    current <- var "current" noderef
+
+    comb =: asI32 (getLeft (gets node))
+    switch  (gets comb) (prims ps)
+    return_ (gets current)
+\end{minted}
+The function takes a \texttt{Node} as input, it starts by getting the left child of the input and converting it to an \texttt{i32}. The result is the identifier of the combinator/primitive that needs to be processed and is stored in a local variable \texttt{comb}. We match on the value of \texttt{comb} to obtain the correct reduction rule in the list of primitives \texttt{(prims ps)}. The reduction rule will write to the local variable \texttt{current}, which we can then return.
+
+\subsection{Left Ancestor Stack}
+Since arguments are always stored as the right children of the ancestors of the combinator or primitive being reduced, we need an efficient way to retrieve them. 
+
+For this we make use of a left ancestor stack (LAS). As we walk down the left-spine (the path obtained by repeatedly following the left edge from the root of the graph until a leaf is reached), we store references to encountered nodes in the (LAS). When we reach a primitive we pop $n$ elements from the stack --- where $n$ is the amount of arguments needed by the primitive. Then we can take the right child of each of the popped values and use them as the arguments. Since they are references, updates to these arguments are directly reflected in the main graph.
+
+Now that we have all needed components an example reduction is shown in Figure~\ref{fig:combinator-reduction}. We start walking down the left-spine from the root node until we encounter a combinator, adding a reference to each node we encounter along the way to the LAS --- A, B, C. Eventually we encounter the combinator \texttt{K} and we apply the corresponding reduction rule. This results in the state shown in D. We once again walk down the left-spine, encountering the \texttt{I} combinator this time --- E. We apply the reduction rule for \texttt{I} and we end up with our final state F.
+
+\begin{figure}[tb]
+\centering
+\begin{subfigure}[t]{0.45\textwidth}
+\centering
+\begin{tikzpicture}[node distance=1.5cm]
+\node (internal1) [circle, draw] {};
+\node (internal2) [circle, draw, below left of=internal1] {};
+\node (internal3) [circle, draw, below right of=internal2] {};
+\node (k) [circle, draw, below left of=internal2] {K};
+\node (i) [circle, draw, below left of=internal3] {I};
+\node (x) [circle, draw, below right of=internal3] {x};
+\node (y) [circle, draw, below right of=internal1] {y};
+\draw (internal1) -- (internal2);
+\draw (internal2) -- (internal3);
+\draw (internal2) -- (k);
+\draw (internal3) -- (i);
+\draw (internal3) -- (x);
+\draw (internal1) -- (y);
+% current pointer
+\node (cur) [rectangle, left of=internal1] {current};
+\draw [arrow] (cur) -- (internal1);
+\end{tikzpicture}
+\caption{Start}
+\end{subfigure}
+\begin{subfigure}[t]{0.45\textwidth}
+\centering
+\begin{tikzpicture}[node distance=1.5cm]
+\node (internal1) [circle, draw] {};
+\node (internal2) [circle, draw, below left of=internal1] {};
+\node (internal3) [circle, draw, below right of=internal2] {};
+\node (k) [circle, draw, below left of=internal2] {K};
+\node (i) [circle, draw, below left of=internal3] {I};
+\node (x) [circle, draw, below right of=internal3] {x};
+\node (y) [circle, draw, below right of=internal1] {y};
+\draw (internal1) -- (internal2);
+\draw (internal2) -- (internal3);
+\draw (internal2) -- (k);
+\draw (internal3) -- (i);
+\draw (internal3) -- (x);
+\draw (internal1) -- (y);
+% current pointer
+\node (cur) [rectangle, left of=internal2] {current};
+\draw [arrow] (cur) -- (internal2);
+% left ancestor stack
+\node (las) [rectangle, anchor=south east] at (current bounding box.north west |- internal1) {LAS:};
+\node (stack) [stack=1, anchor=west] at (las.east) {
+  \nodepart{one} 
+};
+\draw [arrow] (stack.one) -- (internal1);
+\end{tikzpicture}
+\caption{Step down left-spine}
+\end{subfigure}
+\vfill
+\begin{subfigure}[t]{0.45\textwidth}
+\centering
+\begin{tikzpicture}[node distance=1.5cm]
+\node (internal1) [circle, draw] {};
+\node (internal2) [circle, draw, below left of=internal1] {};
+\node (internal3) [circle, draw, below right of=internal2] {};
+\node (k) [circle, draw, below left of=internal2] {K};
+\node (i) [circle, draw, below left of=internal3] {I};
+\node (x) [circle, draw, below right of=internal3] {x};
+\node (y) [circle, draw, below right of=internal1] {y};
+\draw (internal1) -- (internal2);
+\draw (internal2) -- (internal3);
+\draw (internal2) -- (k);
+\draw (internal3) -- (i);
+\draw (internal3) -- (x);
+\draw (internal1) -- (y);
+% current pointer
+\node (cur) [rectangle, left of=k] {current};
+\draw [arrow] (cur) -- (k);
+% left ancestor stack
+\node (las) [rectangle, anchor=south east] at (current bounding box.north west |- internal1) {LAS:};
+\node (stack) [stack=2, anchor=west, yshift=-0.2cm] at (las.east) {
+  \nodepart{one} 
+  \nodepart{two} 
+};
+\draw [arrow] (stack.one) -- (internal1);
+\draw [arrow] (stack.two) -- (internal2);
+\end{tikzpicture}
+\caption{Step down left-spine}
+\end{subfigure}
+\begin{subfigure}[t]{0.45\textwidth}
+\centering
+\begin{tikzpicture}[node distance=1.5cm]
+\node (internal1) [circle, draw] {};
+\node (i) [circle, draw, below left of=internal1] {I};
+\node (x) [circle, draw, below right of=internal1] {x};
+\draw (internal1) -- (i);
+\draw (internal1) -- (x);
+% current pointer
+\node (cur) [rectangle, left of=internal1] {current};
+\draw [arrow] (cur) -- (internal1);
+\end{tikzpicture}
+\caption{Apply reduction rule for \texttt{K}}
+\end{subfigure}
+\vfill
+\begin{subfigure}[t]{0.45\textwidth}
+\centering
+\begin{tikzpicture}[node distance=1.5cm]
+\node (internal1) [circle, draw] {};
+\node (i) [circle, draw, below left of=internal1] {I};
+\node (x) [circle, draw, below right of=internal1] {x};
+\draw (internal1) -- (i);
+\draw (internal1) -- (x);
+% current pointer
+\node (cur) [rectangle, left of=i] {current};
+\draw [arrow] (cur) -- (i);
+% left ancestor stack
+\node (las) [rectangle, anchor=south east] at (current bounding box.north west |- internal1) {LAS:};
+\node (stack) [stack=1, anchor=west] at (las.east) {
+  \nodepart{one} 
+};
+\draw [arrow] (stack.one) -- (internal1);
+\end{tikzpicture}
+\caption{Step down left-spine}
+\end{subfigure}
+\begin{subfigure}[t]{0.45\textwidth}
+\centering
+\begin{tikzpicture}[node distance=1.5cm]
+\node (x) [circle, draw] {x};
+% current pointer
+\node (cur) [rectangle, left of=x] {current};
+\draw [arrow] (cur) -- (x);
+\end{tikzpicture}
+\caption{Apply reduction rule for \texttt{I}}
+\end{subfigure}
+\caption{Reduction of the combinator application \texttt{K (I x) y}. Each subfigure is the graph after the action in the caption is applied.}
+\label{fig:combinator-reduction}
+\end{figure}
+
+We implement the LAS using a backing array and an integer that points to the current index in the array. It is however impossible to know how big this array needs to be, to be able to hold the LAS for a given program. Why this is the case is most easily explained using a simple inductive data type like \texttt{data List a = Nil | Cons a List}. Such a data type can be represented as a series of combinators. If we now make an instance of \texttt{List} dependent on an input argument of the program we cannot statically determine how big the list will be, and thus how long the chain of combinators will be that represents that list. If we do not know what the maximum length of the left-spine is we cannot accurately size the LAS.
+
+We have two approaches we can take to size the LAS:
+\begin{enumerate}
+  \item Make the stack dynamically grow, resizing the backing array when needed.
+  \item Pick a large static value for the backing array size and assume it will be enough to run most programs. 
+\end{enumerate}
+Approach one has the benefit of being able to handle arbitrarily large programs and reduced memory usage (Since it would allocate a smaller array if a big one is not needed). This comes at a cost, since we now need to keep track of when we need to resize the array. Which means inserting bounds checks every time we write to the array. The native runtime of MicroHs goes with the second approach, taking \texttt{100000} elements as their backing array size. For consistency, we chose to take the same approach as the native runtime, using a \texttt{100000} element backing array for the LAS.
+
+It is important to note that we only ever need one LAS. A naive implementation of the runtime could define the LAS to be local to the reduce function, meaning a new LAS gets initialized every time we recurse for a strict primitive. These allocations can be expensive, especially if the LAS has a large backing array. 
+
+Every strict primitive requires their arguments to be fully evaluated to a primitive value type. And since the compiler guarantees that all programs we run are well-formed, it is guaranteed that these reductions return a value type and not a partially applied graph.
+
+Combining this observation with the fact that only one reduction can be happening at the same time (if a strict primitive is encountered, we reduce the arguments one by one instead of concurrently), we can use the same LAS for each reduction. 
+
+For example, we have some graph, we walk down its left-spine and after fifty nodes we encounter a strict primitive --- this means the LAS is now storing fifty references. Since the encountered primitive is strict we now need to reduce its arguments. We start with argument one, we pass our existing LAS to the call to \texttt{reduce}, since we know by our earlier observation that this reduction can never be a partially applied graph, it will never request elements that are in the first fifty slots of the LAS. For this reason it is safe to reuse the existing LAS with a starting index of fifty. We perform the reduction and as soon as it finishes all the elements it inserted onto the LAS will have gone out of scope, so it is safe to reuse this space again for the other reductions. When all arguments have been evaluated we can continue the reduction of the outermost graph with the same fifty untouched elements on the LAS.
+
+\subsection{Implementation}
+By combining all off the components we have discussed so far we can construct the following reduce function:
+\begin{minted}{haskell}
+reduceFunc :: RtFunc
+reduceFunc = function "reduce" $ do
+    root  <- input "root"  noderef
+    stack <- input "stack" stackref
+    sptr  <- input "sptr"  i32t
+    output valueref
+    step    <- uses "step"
+    current <- var  "current" noderef
+
+    current =: gets root
+
+    while true $ do
+        when (isNull (gets current)) $ do
+            return_ (nil valueref)
+        ... -- more checks for returns
+        ... -- e.g. check if current is Node I Value
+        sptr =: increment (gets sptr)
+        setAt (gets stack) (gets sptr) (gets current)
+
+        if_ (getLeft (gets current) `is` i31ref)
+            (then_ $ do 
+                [current, sptr] ==: step [gets current, gets stack, gets sptr])
+            (else_ $ do 
+                current =: (getLeft (gets current) `as` noderef))
+    -- unreachable
+    return (nil valueref)
+\end{minted}
+Reduce takes the graph (\texttt{root}), LAS (\texttt{stack}), and a pointer to the top of the stack (\texttt{root}) as inputs. It has one local variable \texttt{current}, that keeps track of which node we are processing. To start we initialize \texttt{current} to be the \texttt{root}. After that we enter a loop that can only be escaped by early returns. At the start of the loop we check every possible end condition of the reduction. If one of the end conditions is reached we return. If not, we put the current note on the LAS and check if \texttt{current} is a combinator or primitive. If it is a combinator/primitive we call \texttt{step} which we defined earlier. \texttt{step} will return a new current node and top of the stack which we use to continue reduction in the next iteration of the loop. If the current note is not a combinator/primitive we take its left child as the next node and continue reduction.
+
+\subsection{Primitive Exclusion}\label{ssec:primexcl}
+Since we generate the runtime system on compile-time there is a simple optimization we can employ. We can gather all used primitives during the compilation of a program and only include the used primitives --- and basic combinators, as they can be generated at runtime by the reduction rules of other primitives --- in the final runtime system. This has two benefits:
+\begin{enumerate}
+  \item It greatly reduces the size of the final output, as the reduction rules of the primitives dominate the size of the runtime system.
+  \item It can decrease the execution time of some programs, as it can reduce the amount of checks needed when finding the correct reduction rule for a given primitive in the \texttt{step} function.
+\end{enumerate}
+
+\section{WasmGC Backend}
+We have discussed the runtime, but not yet how we obtain the programs that can be run on the runtime. The MicroHs compiler has the following intermediate representation:
+\begin{minted}{haskell}
+data Exp = Var Ident
+         | App Exp   Exp
+         | Lam Ident Exp
+         | Lit Lit
+\end{minted}
+In this representation \texttt{Var} represents a reference to a function and \texttt{App} represents application. \texttt{Lam} can be ignored, as by the time we convert the \texttt{Exp} to a Wasm program all lambdas will have been eliminated and replace with combinators by the compiler. \texttt{Lit} represents anything from an integer literal to a primitive.
+
+Knowing this information we can trivially write a function to convert an \texttt{Exp} to DSL code that generates Wasm code, which in turn will construct a graph that can be used by the runtime:
+\begin{minted}{haskell}
+toWasmInstr :: Exp -> RtExpr
+toWasmInstr (Var v) = gets "functions" .!! i32 tIdx
+    where tIdx = read (tail (showIdent v)) :: Int
+toWasmInstr (App x y)         = mkNode (toWasmInstr x) (toWasmInstr y)
+toWasmInstr (Lam _ _) _       = error "Lambdas shouldn't exist at this point"
+toWasmInstr (Lit (LInt n))    = mkValue i32t $ i32 n
+... -- more primitive type constants
+toWasmInstr (Lit (LDouble d)) = mkValue f64t $ f64 d
+toWasmInstr (Lit (LStr s))    = mkValue i32t $ i32 (-1) -- placeholder
+toWasmInstr (Lit (LBStr s))   = mkValue i32t $ i32 (-2) -- placeholder
+toWasmInstr (Lit (LPrim p))   = 
+    i32' $ case primIndex p of
+              Just idx -> idx
+              Nothing  -> error "Unknown primitive"
+\end{minted}
+When we encounter a \texttt{Var} we retrieve a reference from the \texttt{functions} array. The \texttt{functions} array is an array that holds references to \texttt{Node}s that represent all initialized and uninitialized functions of the program. Since the index in the array is the identifier of a function, we need to convert the \texttt{Ident} type in Haskell to an \texttt{Int} first.
+
+If we encounter an \texttt{App} we construct a \texttt{Node} and recursively convert the children.
+
+For \texttt{Lit} there are three distinct cases we have to handle. First, simple primitive types such as numeric types can be converted into their Wasm equivalent. One thing to take into account is that the runtime only accepts boxed values, thus we box the literal using \texttt{mkValue}. Second, we do not support \texttt{String} (\texttt{LStr}) and \texttt{ByteString} (\texttt{LBStr}) literals (see Section~\ref{sec:string}), but basic features such as errors requires them to be implemented. For this reason we use mock values for these literals so we can satisfy the compiler without having to support them. Last, when we encounter a primitive (\texttt{LPrim}) we check if the primitive exists and is supported by our runtime using \texttt{primIndex}. If this is the case we retrieve the identifier of the primitive and encode it as an \texttt{i31ref}.
+
+If we run \texttt{toWasmInstr} for \texttt{App (Lit (LPrim 10)) (Var f10)} we get:
+\begin{minted}[escapeinside=||]{wat}
+;; Lit (LPrim 10)
+(i32.const 10)
+(|ref.i31|)
+;; Var f10
+(local.get $functions)
+(i32.const 10)
+(|array.get| $Stack)
+;; App
+(|struct.new| $Node)
+\end{minted}
+We start by constructing the left child of the application, which is the primitive with id \texttt{10}. Since we use \texttt{i32'} instead of \texttt{i32} the ID gets stored as a reference to an integer. Next we retrieve the variable with id \texttt{f10}, this means it is stored at index \texttt{10} of the \texttt{functions} array. Now that we have both the left and right child constructed, we make a new node using them.
+
+\section{Base Package}\label{sec:base}
+The standard implementation of the \texttt{base} package provided by MicroHs makes extensive use of FFI calls to C. The three main locations where FFI calls are used are in the implementation of \texttt{IO}, \texttt{Floats}, and the \texttt{Typeable} class. 
+
+Since the runtime does not support \texttt{IO} (other than the \texttt{pint32} primitive), we leave \texttt{IO} unimplemented (see Section~\ref{sec:io}). Basic float operations are already supported to primitives, for that reason we leave the more advanced functions that are implemented via the C FFI unimplemented.
+
+Instances for the \texttt{Typeable} class are automatically derived by the compiler for all algebraic data types. This means the implementation ends up in all programs making use of algebraic data types. We have two choices on how to implement it:
+\begin{enumerate}
+  \item Implement it in Wasm and have the FFI calls translate to calls in Wasm.
+  \item Implement it in pure Haskell.
+\end{enumerate}
+While the pure Haskell implementation is likely to be slower than implementing it directly in Wasm, it has less impact on the binary size --- due to primitive exclusion (Section~\ref{ssec:primexcl}) and tree shaking, we are able to drop parts of the implementation if not fully needed---, and is easier to develop. For these reasons we implement it in Haskell.

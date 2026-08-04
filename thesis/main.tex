@@ -19,12 +19,13 @@
 %----------------------------------------------------------------------------------------
 
 \documentclass[
+openany,
 10pt, % The default document font size, options: 10pt, 11pt, 12pt
 english, 
 %draft, % Uncomment to enable draft mode (no pictures, no links, overfull hboxes indicated)
 %nohyperref, % Uncomment to not load the hyperref package
 headsepline, % Uncomment to get a line under the header
-%chapterinoneline, % Uncomment to place the chapter title next to the number on one line
+chapterinoneline, % Uncomment to place the chapter title next to the number on one line
 ]{thesis}
 
 \usepackage[utf8]{inputenc} % Required for inputting international characters
@@ -35,12 +36,39 @@ headsepline, % Uncomment to get a line under the header
 \usepackage{amsmath, amssymb, amsthm}
 \newtheorem{definition}{Definition}
 
+\usepackage{minted}
+
 % Better citations
 \usepackage{natbib}
 % Use this style for Author-Year citations, like (Swierstra 2004)
 % \bibliographystyle{plainnat}
 % Use this style for numbered citations, like [5]
 \bibliographystyle{plain}
+
+\usepackage{enumitem}
+\newlist{questions}{enumerate}{1}
+\setlist[questions]{
+    label=\textbf{RQ\arabic*:},
+    leftmargin=*
+}
+
+\usepackage{caption}
+\usepackage{subcaption}
+
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric,shapes.multipart,arrows}
+\tikzstyle{process} = [rectangle, minimum width=3cm, minimum height=1cm, text centered, text width=3cm, draw=black]
+\tikzstyle{textblock} = [rectangle, minimum width=3cm, minimum height=1cm, text centered, text width=3cm]
+\tikzstyle{decision} = [diamond, minimum width=3cm, minimum height=1cm, text centered, text width=3cm, draw=black]
+\tikzstyle{arrow} = [thick,->,>=stealth]
+\tikzstyle{stack} = [rectangle split, rectangle split parts=#1, draw=black, anchor=center]
+
+\newcommand\blfootnote[1]{%
+  \begingroup
+  \renewcommand\thefootnote{}\footnote{#1}%
+  \addtocounter{footnote}{-1}%
+  \endgroup
+}
 
 % ----------------------------------------------------------------------------------------
 %	MARGIN SETTINGS
@@ -53,7 +81,7 @@ headsepline, % Uncomment to get a line under the header
 	bindingoffset=.5cm, % Binding offset
 	top=1.5cm, % Top margin
 	bottom=1.5cm, % Bottom margin
-	%showframe, % Uncomment to show how the type block is set on the page
+	% showframe, % Uncomment to show how the type block is set on the page
 }
 
 %----------------------------------------------------------------------------------------
@@ -126,8 +154,20 @@ headsepline, % Uncomment to get a line under the header
 
 \begin{acknowledgements}
 \addchaptertocentry{\acknowledgementname} % Add the acknowledgements to the table of contents
-The acknowledgments and the people to thank go here, don't forget to include your project advisor\ldots
+% The acknowledgments and the people to thank go here, don't forget to include your project advisor\ldots
+
+I would like to thank Marco Vassena and Apoorva Anand for their invaluable feedback and support throughout the writing of this thesis. I am also grateful to Wouter Swierstra for serving as my second supervisor and for hopefully managing to read through this thesis. More broadly, I would like to thank everyone in the Software Technology group for the excellent courses they have taught.
+
+I am especially grateful to Marcel Grauwen for giving me the opportunity to complete two internships under his supervision during my bachelor's degree and to continue working with him at Digitect throughout my master's degree. I would also like to thank all of my colleagues at Digitect for the many enjoyable games of foosball --- and the occasional coding and productivity.
+
+I would like to thank my parents for their support throughout my studies and for letting me live at home, sparing me from having to deal with the less than ideal housing market.
+
+Of course, I cannot forget to thank my friends, I in particular want to mention the great community of my fellow computing science students at Utrecht University, as well as those in the various communities I've been a part of.
+
+Finally, I would like to thank everyone who contributed to Haskell, MicroHs, GHC, and other projects that made Haskell what it is today. In particular, I'd like to thank Lennart Augustsson for starting MicroHs.
 \end{acknowledgements}
+
+\include{chapters/0_abstract}
 
 %----------------------------------------------------------------------------------------
 %	LIST OF CONTENTS/FIGURES/TABLES PAGES
@@ -150,15 +190,23 @@ The acknowledgments and the people to thank go here, don't forget to include you
 % Include the chapters of the thesis as separate files from the Chapters folder
 % Uncomment the lines as you write the chapters
 
-\include{chapters/chapter1}
-%include{chapters/chapter2}...
+% \include{chapters/chapter1}
+% include{chapters/chapter2}...
+
+\include{chapters/1_introduction}
+\include{chapters/2_background}
+\include{chapters/3_design}
+\include{chapters/4_evaluation}
+\include{chapters/6_limitations}
+\include{chapters/5_related}
+\include{chapters/7_conclusion}
 
 %----------------------------------------------------------------------------------------
 %	BIBLIOGRAPHY
 %----------------------------------------------------------------------------------------
 
 % Add bibliography to the table of contents
-\cleardoublepage
+% \cleardoublepage
 \phantomsection
 \addcontentsline{toc}{chapter}{Bibliography}
 
@@ -172,7 +220,9 @@ The acknowledgments and the people to thank go here, don't forget to include you
 \appendix 
 
 % Include any appendices here
-\include{chapters/appendixA}
+% \include{chapters/appendixA}
+
+\include{chapters/a_benchmark}
 
 
 

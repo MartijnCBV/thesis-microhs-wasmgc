@@ -1,0 +1,1 @@
+{"rule":"UPPERCASE_SENTENCE_START","sentence":"^\\Qstep will return a new current node and top of the stack which we use to continue reduction in the next iteration of the loop.\\E$"}

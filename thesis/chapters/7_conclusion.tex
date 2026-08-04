@@ -1,0 +1,10 @@
+\chapter{Conclusion}\label{ch:conclusion}
+This thesis set out to investigate whether WasmGC is a viable compilation target for Haskell compilers. To this end we, we designed and implemented a WasmGC backend and runtime system for the MicroHs compiler written in a custom DSL. Furthermore, we evaluated the output of the WasmGC backend, comparing its binary size, execution time, and memory consumption to the output of the existing Emscripten based Wasm backend of MicroHs.
+
+We found that binaries produced by the WasmGC backend are significantly smaller --- up to \texttt{116} times smaller than those produced by the existing Wasm backend. This is in part due to the primitive exclusion system, which halved the binary size of most benchmark programs for the WasmGC backend.
+
+The existing Wasm backend is significantly faster than the WasmGC backend, with the WasmGC binaries being up to \texttt{814} times slower than the Wasm binaries. This is due to Emscripten benefiting from a large amount of optimization passes --- as Emscripten can make use of Clang, LLVM, and Binaryen passes. If we run Binaryen on the WasmGC binaries the maximum slowdown decreases to \texttt{682} times.
+
+If we run the WasmGC binaries on Node, their memory usage is comparable to those produced by the Emscripten based backend. If we instead run them on Spidermonkey, the WasmGC binaries use significantly less memory.
+
+While the implementation does not support all features --- lacking support for IO, String constants, non-primitive return types, Concurrency, and FFIs ---, it demonstrates the viability of our approach and provides a basis for future work.
