@@ -6,4 +6,4 @@ fib 1 = 1
 fib n = fib (n-1) + fib (n-2)
 
 main :: Int
-main = _print (fib 25)
+main = fib 25
